@@ -36,8 +36,8 @@ EpochCallback = Callable[[int, Dict[str, float]], None]
 # Constants
 #
 
-EARLY_STOP_PATIENCE  = 15
-EARLY_STOP_MIN_DELTA = 0.001
+EARLY_STOP_PATIENCE  = 10
+EARLY_STOP_MIN_DELTA = 0.01
 
 #
 # Class: Record
@@ -107,7 +107,7 @@ class Model:
 
     def train(self, epochs: int, callback: EpochCallback, checkpoints_path: Path) -> None:
 
-        best_score = -math.inf
+        best_loss = math.inf
         best_state = None
         wait = 0
 
@@ -129,14 +129,16 @@ class Model:
             logs["lr"] = self.optimizer.param_groups[0]["lr"]
 
             #
-            # Early stopping on validation accuracy. The best weights are
+            # Early stopping on validation loss, the same signal the scheduler
+            # watches. An improvement must beat the best loss by 1% (relative)
+            # so noise doesn't keep resetting the wait. The patience outlasts
+            # the scheduler's patience + cooldown so a learning rate cut gets
+            # a chance to help before training stops. The best weights are
             # checkpointed and restored when training ends.
             #
 
-            score = valid_metrics["accuracy"]
-
-            if score - EARLY_STOP_MIN_DELTA > best_score:
-                best_score = score
+            if valid_loss < best_loss * (1.0 - EARLY_STOP_MIN_DELTA):
+                best_loss = valid_loss
                 best_state = copy.deepcopy(self.network.state_dict())
                 torch.save(best_state, checkpoints_path)
                 wait = 0
