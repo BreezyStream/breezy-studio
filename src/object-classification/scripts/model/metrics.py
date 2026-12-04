@@ -87,6 +87,25 @@ def compute_class_metrics(y_true: np.ndarray, y_prob: np.ndarray, y_mask: np.nda
 
     return data
 
+#
+# Function: compute_macro_f1
+# Since: 2.0.0
+#
+# Mean F1 over the labels that have validation samples, each label weighing
+# the same however many samples it has. A label whose samples were all
+# missed counts as 0 instead of being left out.
+#
+
+def compute_macro_f1(y_true: np.ndarray, y_prob: np.ndarray, y_mask: np.ndarray) -> float:
+
+    scores = [
+        entry.get("f1", 0.0)
+        for entry in compute_class_metrics(y_true, y_prob, y_mask).values()
+        if entry["support"] > 0
+    ]
+
+    return float(np.mean(scores)) if scores else float("nan")
+
 # ------------------------------------------------------------------------------
 # Private API
 # ------------------------------------------------------------------------------

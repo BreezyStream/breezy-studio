@@ -19,6 +19,7 @@ from .network import Network
 from .network import ExportNetwork
 from .metrics import compute_metrics
 from .metrics import compute_class_metrics
+from .metrics import compute_macro_f1
 from .manifest import Manifest
 
 #
@@ -108,6 +109,8 @@ class Model:
     def train(self, epochs: int, callback: EpochCallback, checkpoints_path: Path) -> None:
 
         best_loss = math.inf
+        best_score = -math.inf
+        best_score_loss = math.inf
         best_state = None
         wait = 0
 
@@ -129,21 +132,38 @@ class Model:
             logs["lr"] = self.optimizer.param_groups[0]["lr"]
 
             #
-            # Early stopping on validation loss, the same signal the scheduler
-            # watches. An improvement must beat the best loss by 1% (relative)
-            # so noise doesn't keep resetting the wait. The patience outlasts
-            # the scheduler's patience + cooldown so a learning rate cut gets
-            # a chance to help before training stops. The best weights are
-            # checkpointed and restored when training ends.
+            # Validation loss decides when to stop, the same signal the
+            # scheduler watches. An improvement must beat the best loss by 1%
+            # (relative) so noise doesn't keep resetting the wait. The
+            # patience outlasts the scheduler's patience + cooldown so a
+            # learning rate cut gets a chance to help before training stops.
             #
 
             if valid_loss < best_loss * (1.0 - EARLY_STOP_MIN_DELTA):
                 best_loss = valid_loss
-                best_state = copy.deepcopy(self.network.state_dict())
-                torch.save(best_state, checkpoints_path)
                 wait = 0
             else:
                 wait += 1
+
+            #
+            # The kept weights are those of the round with the best mean F1
+            # per label, not the lowest loss. The loss is averaged over every
+            # image and label, so it can bottom out while a rarer label is
+            # still learning. Ties go to the lower loss.
+            #
+
+            score = compute_macro_f1(self.valid_y.numpy(), valid_prob, self.valid_m.numpy())
+
+            if math.isnan(score):
+                score = -valid_loss
+
+            if score > best_score or (score == best_score and valid_loss < best_score_loss):
+                best_score = score
+                best_score_loss = valid_loss
+                best_state = copy.deepcopy(self.network.state_dict())
+                torch.save(best_state, checkpoints_path)
+
+            logs["val_macro_f1"] = score
 
             callback(epoch, logs)
 
