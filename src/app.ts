@@ -1,13 +1,11 @@
 import electronUpdater from 'electron-updater'
-import fs from 'fs'
 import path from 'path'
 import { app } from 'electron'
-import { desktopCapturer } from 'electron'
-import { nativeImage } from 'electron'
 import { screen } from 'electron'
 import { session } from 'electron'
 import { BrowserWindow } from 'electron'
 import { Menu } from 'electron'
+import { pickDisplayMediaSource } from 'libs/display-media/DisplayMediaPicker'
 import { UnexpectedError } from 'libs/error/UnexpectedError'
 import { Storage } from 'libs/storage/Storage'
 import { ObjectClassificationModelTrainer } from 'object-classification/main'
@@ -97,16 +95,20 @@ export function launch() {
 	 */
 	function createMenu() {
 
-		// Development keeps Electron's default menu, with reload and the
-		// developer tools.
+		/*
+		 * Development keeps Electron's default menu, with reload and the
+		 * developer tools.
+		 */
 
 		let dev = process.env.DEV == '1'
 		if (dev) {
 			return
 		}
 
-		// Electron's default menu, without the developer tools and Electron's
-		// help links.
+		/*
+		 * Electron's default menu, without the developer tools and Electron's
+		 * help links.
+		 */
 
 		let view: Electron.MenuItemConstructorOptions = {
 			label: 'View',
@@ -148,15 +150,22 @@ export function launch() {
 	 */
 	function createDisplayMediaHandler() {
 
-		// Electron rejects getDisplayMedia unless a handler picks the source.
-		// The system picker is used where available (macOS 15+), otherwise
-		// the primary screen is shared.
+		/*
+		 * Electron rejects getDisplayMedia unless a handler picks the source.
+		 * The system picker is used where available (macOS 15+). Elsewhere,
+		 * Windows included, the app shows its own picker of screens and
+		 * windows. Cancelling it denies the request.
+		 */
 
 		session.defaultSession.setDisplayMediaRequestHandler(async (request, callback) => {
 
-			let [
-				source
-			] = await desktopCapturer.getSources({ types: ['screen'] })
+			let source = null
+
+			try {
+				source = await pickDisplayMediaSource(BrowserWindow.getFocusedWindow() ?? window)
+			} catch (err) {
+				console.error('Error', 'Display media picker failed.', err)
+			}
 
 			callback(
 				source
